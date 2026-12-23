@@ -1,0 +1,12 @@
+name: labq
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.10
+  - pytorch=2.7.0
+  - torchvision
+  - pip
+  - pip:
+    - -r requirements.txt
+    - -e .

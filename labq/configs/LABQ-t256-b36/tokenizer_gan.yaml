@@ -1,0 +1,75 @@
+# GAN stage of the 256-token x 36-bit tokenizer: continues tokenizer.yaml's last.ckpt with the SD3-encoder
+# discriminator.
+
+model_type: tokenizer
+seed: 42
+wandb: true
+num_checkpoints: 4
+load_checkpoint: runs/LABQ-t256-b36/tokenizer/models/last.ckpt
+reinit_discriminator: true                           # the discriminator starts from its pretrained weights
+
+dataset: image
+data_dir: /path/to/data                              # `videoid` paths of the CSV are relative to this
+meta_dir_train: /path/to/data/imagenet_train.csv     # tools/create_imagenet_csv.py
+meta_dir_val: /path/to/data/imagenet_train.csv
+num_workers: 16
+skip_missing_files: true                             # a listed file that is missing is replaced by another one
+image_size_per_x_axis: 256
+image_size_per_y_axis: 256
+max_epoch: 4
+batch_size: 16                                       # per GPU: 16 x 4 nodes x 4 GPUs = 256
+steps_per_epoch_val: 5
+
+gradient_accumulation: 1
+pl_dist_strategy: ddp
+gradient_clipping: 1.0
+bfloat: false
+mixed_precision: false
+tf32: true                                           # float32 matrix products and convolutions in TF32
+num_nodes: 4
+gpu_devices: 4
+find_unused_parameters: true
+
+optim_spec:
+  optimizer: adamw
+  weight_decay: 0.001
+
+lr_spec:
+  lr_schedule: sqrt_cooldown
+  lr: 0.0001
+  eps: 1.0e-08
+  beta1: 0.9
+  beta2: 0.999
+  warmup_steps: 0.4ep
+  cooldown_start: 2ep
+  cooldown_steps: 2ep
+
+loss:
+  target: labq.modules.losses.VQLPIPSWithDiscriminator
+  params:
+    disc_start: 0                                    # the discriminator trains from the first step
+    disc_type: sd3
+    disc_backbone: ${model.params.vae_model_id}      # the discriminator starts as a copy of this VAE's encoder
+    disc_weight: 0.05
+    reconstruct_weight: 1.0
+    perceptual_weight: 1.0
+    commitment_weight: 0.25
+    entropy_sample_weight: 0.1
+    entropy_codebook_weight: 0.5
+    reg_loss_weight: 0.1                             # latent alignment
+
+model:
+  target: labq.models.tokenizers.bittokenizer.LABQ
+  params:
+    # the SD3 VAE: a Hugging Face repository (gated: accept its license first) or a local copy, with the VAE in vae/
+    vae_model_id: stabilityai/stable-diffusion-3-medium-diffusers
+    training_stage: 1                                # VAE encoder frozen
+    ema_decay: 0.9999
+    embedding_dim: 36                                # features per token out of the ViT encoder and into the recovery map
+    bottleneck_dim: 36                               # bits per token; equals embedding_dim, since the quantizer binarizes each feature
+    entropy_group_size: 12                           # 3 groups of 12 bits
+    flux_patch_size: 2                               # 2 x 2 patches of the 32 x 32 latent: 256 tokens
+    flux_encoder_name: dit_s_4                       # ViT width: 384, 6 heads
+    flux_encoder_depth: 6
+    flux_decoder_name: dit_s_4                       # the recovery map
+    flux_decoder_depth: 6

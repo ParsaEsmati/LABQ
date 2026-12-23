@@ -1,0 +1,76 @@
+# Generator with the chain head, epochs 618-800 of the schedule of gen.yaml.
+# Starts from gen.yaml's last.ckpt; the chain head is new and starts from its own initialisation.
+
+model_type: maskgit
+seed: 42
+wandb: true
+num_checkpoints: 9
+load_checkpoint: runs/LABQ-t256-b36/gen/models/last.ckpt
+
+# dataset: image_precompute reads one token file per image from token_dir, written by tools/encode_imagenet.py in the
+# same folder layout as the images (<token_dir>/<videoid>.pt). dataset: image reads the images from data_dir instead
+# and encodes them with the frozen tokenizer at every step: no token cache, but slower training.
+dataset: image_precompute
+token_dir: runs/LABQ-t256-b36/tokens/last            # tools/encode_imagenet.py; read with dataset: image_precompute
+data_dir: /path/to/data                              # the images; read with dataset: image
+repa_dir: /path/to/data/repa_dinov2_vitb14_r256_g16  # tools/encode_repa_targets.py; read with both (IF USED)
+meta_dir_train: /path/to/data/imagenet_train.csv
+meta_dir_val: /path/to/data/imagenet_train.csv
+num_workers: 16
+skip_missing_files: true                             # a listed file that is missing is replaced by another one
+max_epoch: 183
+batch_size: 256                                      # per GPU: 256 x 4 nodes x 4 GPUs = 4096
+steps_per_epoch_val: 50
+
+gradient_accumulation: 1
+pl_dist_strategy: ddp
+gradient_clipping: 1.0
+bfloat: true
+mixed_precision: false
+tf32: true                                           # float32 matrix products and convolutions in TF32
+num_nodes: 4
+gpu_devices: 4
+find_unused_parameters: false
+
+optim_spec:
+  optimizer: adamw
+  weight_decay: 0.01
+
+lr_spec:
+  lr_schedule: sqrt_cooldown
+  lr: 0.0003
+  eps: 1.0e-08
+  beta1: 0.9
+  beta2: 0.96
+  warmup_steps: 32ep
+  cooldown_start: 600ep                              # constant 3e-4 until epoch 600, then a decay to 0 by epoch 800
+  cooldown_steps: 200ep
+  schedule_offset: 617ep                             # continue the schedule after the 617 epochs of gen.yaml
+  rewarm_steps: 1ep
+
+tokenizer:
+  ckpt_path: runs/LABQ-t256-b36/tokenizer/gan/models/last.ckpt
+
+maskgit:
+  condition_num_classes: 1000
+  hidden_size: 768
+  num_hidden_layers: 24
+  num_attention_heads: 12
+  intermediate_size: 3072
+  dropout: 0.0
+  attn_drop: 0.0
+  bottleneck_dim: 36                                 # the tokenizer's bits per token
+  num_subvectors: 3                                  # groups per token
+  repa_loss_weight: 0.0
+  repa_align_depth: 8                                # REPA after layer 8 of 24
+  repa_projector_dim: 2048
+  group_chain: block                                 # each group is predicted from the earlier groups of its token
+  group_chain_heads: 12
+  group_chain_hidden: 3072
+
+training:
+  cond_drop_prob: 0.1
+
+model:
+  target: labq.models.maskgit.maskgit_model.MaskGITModel
+  params: {}
